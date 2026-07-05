@@ -1,0 +1,341 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  PROJECT_MANAGER
+  TEAM_LEAD
+  TEAM_MEMBER
+}
+
+enum AvailabilityStatus {
+  AVAILABLE
+  BUSY
+  WORKING_FROM_HOME
+  ON_LEAVE
+  MEDICAL_LEAVE
+  TRAINING
+}
+
+enum ProjectStatus {
+  PLANNED
+  IN_PROGRESS
+  BLOCKED
+  REVIEW
+  COMPLETED
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  BLOCKED
+  REVIEW
+  COMPLETED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  WONT_FIX
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  DEADLINE_APPROACHING
+  PROJECT_ASSIGNED
+  TASK_COMMENTED
+  BUG_REPORTED
+  PROJECT_COMPLETED
+  MENTION
+}
+
+// ---------------------------------------------------------------------------
+// Core identity
+// ---------------------------------------------------------------------------
+
+model Team {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  discipline  String // e.g. "Hardware Testing", "BIOS/Firmware Validation"
+  leadId      String?  @unique
+  lead        User?    @relation("TeamLead", fields: [leadId], references: [id])
+  members     User[]   @relation("TeamMembers")
+  projects    Project[]
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id                String              @id @default(uuid())
+  name              String
+  email             String              @unique
+  passwordHash      String
+  role              Role                @default(TEAM_MEMBER)
+  teamId            String?
+  team              Team?               @relation("TeamMembers", fields: [teamId], references: [id])
+  leadsTeam         Team?               @relation("TeamLead")
+  avatarUrl         String?
+  weeklyCapacityHrs Int                 @default(40)
+
+  availability      Availability?
+  refreshTokens     RefreshToken[]
+  createdProjects   Project[]           @relation("ProjectCreator")
+  assignedTasks     Task[]              @relation("TaskAssignee")
+  createdTasks      Task[]              @relation("TaskCreator")
+  comments          Comment[]
+  timeLogs          TimeLog[]
+  reportedIssues    Issue[]             @relation("IssueReporter")
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Availability {
+  id        String             @id @default(uuid())
+  userId    String             @unique
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    AvailabilityStatus @default(AVAILABLE)
+  note      String?
+  updatedAt DateTime           @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Projects & tasks
+// ---------------------------------------------------------------------------
+
+model Project {
+  id                String        @id @default(uuid())
+  name              String
+  description       String?
+  teamId            String
+  team              Team          @relation(fields: [teamId], references: [id])
+  priority          Priority      @default(MEDIUM)
+  status            ProjectStatus @default(PLANNED)
+  deadline          DateTime?
+  estimatedTotalHrs Float         @default(0)
+  actualHrs         Float         @default(0)
+  isRecurringWeekly Boolean       @default(false)
+  templateId        String?
+  template          ProjectTemplate? @relation(fields: [templateId], references: [id])
+  createdById       String
+  createdBy         User          @relation("ProjectCreator", fields: [createdById], references: [id])
+
+  tasks             Task[]
+  issues            Issue[]
+  meetingNotes      MeetingNote[]
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([teamId])
+  @@index([status])
+}
+
+model ProjectTemplate {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  defaultTaskTitles String[] // simple seed list; expand to structured JSON later
+  projects    Project[]
+  createdAt   DateTime  @default(now())
+}
+
+model Task {
+  id             String     @id @default(uuid())
+  projectId      String
+  project        Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  assigneeId     String?
+  assignee       User?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdById    String
+  createdBy      User       @relation("TaskCreator", fields: [createdById], references: [id])
+  estimatedHrs   Float      @default(0)
+  actualHrs      Float      @default(0)
+  deadline       DateTime?
+  priority       Priority   @default(MEDIUM)
+  status         TaskStatus @default(PENDING)
+
+  // Dependency chain — a task can be blocked by others
+  dependsOn      Task[]     @relation("TaskDependencies")
+  blocks         Task[]     @relation("TaskDependencies")
+
+  steps          TaskStep[]
+  comments       Comment[]
+  attachments    Attachment[]
+  timeLogs       TimeLog[]
+  issues         Issue[]
+  versions       TaskVersion[]
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([status])
+}
+
+// Step-level progress, e.g. "7 / 10 steps complete" for a regression test procedure
+model TaskStep {
+  id       String  @id @default(uuid())
+  taskId   String
+  task     Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title    String
+  done     Boolean @default(false)
+  position Int     @default(0)
+}
+
+// Snapshot of a task's editable fields whenever it's changed, for version history
+model TaskVersion {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  snapshot  Json
+  editedBy  String
+  createdAt DateTime @default(now())
+}
+
+model TimeLog {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  hours     Float
+  note      String?
+  loggedAt  DateTime @default(now())
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  mentions  String[] // array of user IDs parsed from @mentions
+  createdAt DateTime @default(now())
+}
+
+model Attachment {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  // Placeholder storage — swap for S3/Cloud Storage URL later
+  fileName  String
+  fileUrl   String
+  uploadedBy String
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Issues / bug reports
+// ---------------------------------------------------------------------------
+
+model Issue {
+  id            String      @id @default(uuid())
+  title         String
+  description   String
+  severity      Severity
+  status        IssueStatus @default(OPEN)
+  screenshotUrl String? // placeholder upload
+  reportedById  String
+  reportedBy    User        @relation("IssueReporter", fields: [reportedById], references: [id])
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id])
+  taskId        String?
+  task          Task?       @relation(fields: [taskId], references: [id])
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// Calendar
+// ---------------------------------------------------------------------------
+
+model CalendarEvent {
+  id        String   @id @default(uuid())
+  title     String
+  type      String // deadline | meeting | testing_schedule | release | holiday
+  date      DateTime
+  teamId    String?
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model MeetingNote {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Notifications & audit
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  message   String
+  link      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  action     String // e.g. "task.status_changed"
+  entityType String // "Task" | "Project" | "Issue" ...
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+}

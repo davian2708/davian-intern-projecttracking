@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-display: "Space Grotesk";
+  --font-body: "Inter";
+  --font-mono: "IBM Plex Mono";
+
+  /* Surfaces */
+  --bg: 220 20% 97%;
+  --surface: 0 0% 100%;
+  --border: 220 16% 89%;
+  --ink: 222 24% 12%;
+  --muted: 220 9% 46%;
+
+  /* Brand accent */
+  --accent: 168 68% 26%;
+  --accent-soft: 168 45% 94%;
+
+  /* Priority / severity — fixed meaning across the whole app */
+  --critical: 6 72% 51%;   /* red */
+  --high: 27 87% 53%;      /* orange */
+  --medium: 42 89% 50%;    /* yellow */
+  --low: 152 55% 38%;      /* green */
+
+  /* Project/task status */
+  --completed: 152 55% 38%; /* green */
+  --active: 217 76% 52%;    /* blue */
+  --review: 271 50% 55%;    /* purple */
+  --pending: 220 9% 60%;    /* grey */
+
+  /* Availability */
+  --available: 160 64% 33%;
+  --busy: 32 70% 45%;
+  --away: 220 9% 60%;
+}
+
+.dark {
+  --bg: 222 26% 9%;
+  --surface: 222 22% 12%;
+  --border: 222 16% 20%;
+  --ink: 220 20% 95%;
+  --muted: 220 10% 65%;
+
+  --accent: 168 55% 45%;
+  --accent-soft: 168 30% 18%;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  background: hsl(var(--bg));
+  color: hsl(var(--ink));
+  font-family: var(--font-body), sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 2px;
+}
